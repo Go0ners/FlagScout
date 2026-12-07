@@ -103,7 +103,7 @@
   "optUpdError":         { "message": "Vérification impossible" },
   "optUpdGet":           { "message": "Mettre à jour" },
   "optUpdRecheck":       { "message": "Revérifier" },
-  "optUpdInstalling":    { "message": "Installation de la mise à jour…" },
+  "optUpdHint":          { "message": "Firefox l’installe automatiquement. Pour l’avoir tout de suite : about:addons → ⚙️ → « Rechercher des mises à jour »." },
   "btnStats":            { "message": "Statistiques locales" },
   "statsTitle":          { "message": "Statistiques locales" },
   "statsPrivacyNote":    { "message": "Calculées et stockées uniquement sur cet appareil, jamais envoyées. Navigation privée exclue." },

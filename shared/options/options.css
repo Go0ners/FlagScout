@@ -316,6 +316,11 @@ label.setting-row { cursor: pointer; }
   text-decoration: underline;
   cursor: pointer;
 }
+.about-update-hint {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
 
 .about-credits { margin-top: 16px; }
 .about-credits-title {

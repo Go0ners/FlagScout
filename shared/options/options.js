@@ -228,6 +228,9 @@ function setUpdateState(kind, text, { showLink = false, showRecheck = false } = 
   box.className = "about-update" + (kind ? " is-" + kind : "");
   txt.textContent = text || "";
   link.hidden = !showLink;
+  // Aucune API ne permet à une extension de déclencher sa propre mise à jour
+  // dans Firefox : on indique la marche à suivre dans about:addons.
+  $("about-update-hint").hidden = !showLink;
   recheck.hidden = !showRecheck;
 }
 
@@ -283,29 +286,6 @@ async function checkForUpdate({ force = false } = {}) {
     // Rafraîchissement silencieux en échec : on garde le résultat en cache affiché.
     if (!hasCache || force) setUpdateState("error", t("optUpdError"), { showRecheck: true });
   }
-}
-
-// « Mettre à jour » : demande au navigateur de chercher et d'installer tout de
-// suite la nouvelle version (même mécanisme que about:addons → « Rechercher des
-// mises à jour »), sans réinstaller. Firefox installe la mise à jour puis
-// relance l'extension : cette page se ferme alors d'elle-même. Si le
-// navigateur ne trouve rien (version pas encore diffusée, extension chargée
-// hors store…), on se rabat sur la page AMO.
-async function installUpdate(e) {
-  const link = e.currentTarget;
-  if (typeof browser.runtime.requestUpdateCheck !== "function") return; // lien AMO normal
-  e.preventDefault();
-  setUpdateState("pending", t("optUpdInstalling"));
-  let res = null;
-  try { res = await browser.runtime.requestUpdateCheck(); } catch {}
-  const status = res && (res.status || res[0]);
-  if (status === "update_available") {
-    // Si le navigateur a différé l'installation, on l'applique en rechargeant.
-    setTimeout(() => { try { browser.runtime.reload(); } catch {} }, 1500);
-    return;
-  }
-  window.open(link.href, "_blank", "noreferrer");
-  checkForUpdate({ force: true });
 }
 
 // ─── Statistiques locales ───────────────────────────────
@@ -422,6 +402,5 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.addEventListener("click", onTest);
   }
   $("about-update-link").textContent = t("optUpdGet");
-  $("about-update-link").addEventListener("click", installUpdate);
   $("about-update-recheck").addEventListener("click", () => checkForUpdate({ force: true }));
 });
