@@ -301,6 +301,9 @@ body {
   color: var(--text-dim);
 }
 .hint-error { color: var(--error); }
+.hint-warn { color: var(--warn); }
+.hint-link { cursor: pointer; }
+.hint-link:hover { text-decoration: underline; }
 .hint:empty { display: none; }
 
 /* ─── Vue WHOIS ───────────────────────────────────────── */
@@ -449,6 +452,65 @@ body {
 /* Valeur de date avec âge en second */
 .whois-age { color: var(--text-dim); font-weight: 500; }
 
+/* ─── Vue DNS ─────────────────────────────────────────── */
+
+/* Titre de section : type à gauche, nombre d'enregistrements à droite */
+.dns-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.dns-count { font-variant-numeric: tabular-nums; }
+
+/* Chaîne d'alias (CNAME) : un nom par ligne, introduit par une flèche */
+.dns-chain + .dns-chain { margin-top: 10px; }
+.dns-chain-label {
+  margin-bottom: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+.dns-hop {
+  position: relative;
+  padding-left: 16px;
+  word-break: break-all;
+}
+.dns-hop + .dns-hop { margin-top: 4px; }
+.dns-hop::before {
+  content: "↳";
+  position: absolute;
+  left: 1px;
+  color: var(--text-dim);
+}
+
+/* MX : priorité en colonne étroite, serveur à côté */
+.dns-mx {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.dns-mx-prio {
+  flex-shrink: 0;
+  min-width: 18px;
+  text-align: right;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.dns-null { color: var(--text-dim); font-style: italic; }
+
+/* TXT : un bloc par enregistrement, pour bien séparer les longues valeurs */
+.dns-txt {
+  padding: 6px 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+}
+.dns-txt + .dns-txt { margin-top: 6px; }
+
 /* ─── Vue carte ───────────────────────────────────────── */
 
 /* Canevas de tuiles statiques */
@@ -503,7 +565,7 @@ body {
 
 /* Crédit discret (attribution obligatoire ODbL) */
 .map-attrib {
-  padding: 5px 14px 0;
+  padding: 5px 14px 7px;
   font-size: 10px;
   text-align: right;
   color: var(--text-dim);

@@ -20,73 +20,106 @@
   </svg>
 
   <main class="wrap">
-    <h1 data-i18n="optTitle"></h1>
-    <p class="intro" data-i18n="optIntro"></p>
+
+    <!-- En-tête : nom et version -->
+    <header class="page-head">
+      <img src="../icons/icon-96.png" alt="" class="page-logo" />
+      <div class="page-titles">
+        <h1>FlagScout <span class="page-sub" data-i18n="optHeading"></span></h1>
+        <div class="page-ver">v<span id="about-version">—</span></div>
+      </div>
+      <a class="head-link" href="../stats/stats.html" target="_blank" data-i18n="optStatsView"></a>
+    </header>
 
     <!-- Astuce : épingler à la barre d'outils -->
     <aside class="tip">
-      <span class="tip-ico">📌</span>
+      <span aria-hidden="true">📌</span>
       <span data-i18n="optPinTip"></span>
     </aside>
 
-    <form id="keys-form">
+    <!-- ═══ Services et clés API ═══ -->
+    <section id="services" class="card">
+      <h2 data-i18n="optKeysTitle"></h2>
+      <p class="card-intro" data-i18n="optIntro"></p>
 
-      <!-- VirusTotal -->
-      <section class="field">
-        <div class="field-head">
-          <label for="vt-key" data-i18n="optVtLabel"></label>
-          <span class="badge badge-req" data-i18n="optRequired"></span>
-        </div>
-        <p class="field-desc" data-i18n="optVtDesc"></p>
-        <div class="field-input">
-          <input id="vt-key" type="password" autocomplete="off" spellcheck="false" />
-          <button type="button" class="btn-test"
-                  data-target="vt-key" data-service="virustotal" data-status="vt-status"
-                  data-i18n="optTest"></button>
-        </div>
-        <span id="vt-status" class="test-status"></span>
-        <a class="field-link" href="https://www.virustotal.com/gui/my-apikey"
-           target="_blank" rel="noreferrer" data-i18n="optApiKey"></a>
-      </section>
-
-      <!-- ipapi.is -->
-      <section class="field">
-        <div class="field-head">
-          <label for="ipapi-key" data-i18n="optIpapiLabel"></label>
-          <span class="badge badge-opt" data-i18n="optOptional"></span>
-        </div>
-        <p class="field-desc" data-i18n="optIpapiDesc"></p>
-        <div class="field-input">
-          <input id="ipapi-key" type="password" autocomplete="off" spellcheck="false" />
-          <button type="button" class="btn-test"
-                  data-target="ipapi-key" data-service="ipapi" data-status="ipapi-status"
-                  data-i18n="optTest"></button>
-        </div>
-        <span id="ipapi-status" class="test-status"></span>
-        <a class="field-link" href="https://ipapi.is/app/home"
-           target="_blank" rel="noreferrer" data-i18n="optApiKey"></a>
-      </section>
-
-      <div class="form-actions">
-        <button type="submit" class="btn-primary" data-i18n="optSave"></button>
-        <span id="saved-msg" class="saved-msg"></span>
-      </div>
-    </form>
-
-    <!-- À propos / crédits -->
-    <footer class="about">
-      <div class="about-head">
-        <img src="../icons/icon-96.png" alt="" class="about-logo" />
-        <div>
-          <div class="about-name">FlagScout <span class="about-ver">v<span id="about-version">—</span></span></div>
-          <div class="about-tagline" data-i18n="optAboutTagline"></div>
-          <div id="about-update" class="about-update is-pending" hidden>
-            <span id="about-update-text"></span>
-            <a id="about-update-link" href="https://addons.mozilla.org/firefox/addon/flagscout/"
-               target="_blank" rel="noreferrer" hidden></a>
-            <button type="button" id="about-update-recheck" class="about-update-recheck" hidden></button>
+      <form id="keys-form">
+        <!-- ipapi.is (géolocalisation, cœur de l'extension) -->
+        <div class="field">
+          <div class="field-head">
+            <label for="ipapi-key" data-i18n="optIpapiLabel"></label>
+            <span class="badge badge-rec" data-i18n="optRecommended"></span>
+          </div>
+          <p class="field-desc" data-i18n="optIpapiDesc"></p>
+          <div class="field-input">
+            <input id="ipapi-key" type="password" autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn-test"
+                    data-target="ipapi-key" data-service="ipapi" data-status="ipapi-status"
+                    data-i18n="optTest"></button>
+          </div>
+          <div class="field-foot">
+            <span id="ipapi-status" class="test-status"></span>
+            <a class="field-link" href="https://ipapi.is/app/home"
+               target="_blank" rel="noreferrer" data-i18n="optApiKey"></a>
           </div>
         </div>
+
+        <!-- VirusTotal (bouton de réputation du popup) -->
+        <div class="field">
+          <div class="field-head">
+            <label for="vt-key" data-i18n="optVtLabel"></label>
+            <span class="badge badge-opt" data-i18n="optOptional"></span>
+          </div>
+          <p class="field-desc" data-i18n="optVtDesc"></p>
+          <div class="field-input">
+            <input id="vt-key" type="password" autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn-test"
+                    data-target="vt-key" data-service="virustotal" data-status="vt-status"
+                    data-i18n="optTest"></button>
+          </div>
+          <div class="field-foot">
+            <span id="vt-status" class="test-status"></span>
+            <a class="field-link" href="https://www.virustotal.com/gui/my-apikey"
+               target="_blank" rel="noreferrer" data-i18n="optApiKey"></a>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn-primary" data-i18n="optSave"></button>
+          <span id="saved-msg" class="saved-msg" role="status"></span>
+        </div>
+      </form>
+    </section>
+
+    <!-- ═══ Statistiques locales ═══ -->
+    <section id="stats" class="card">
+      <h2 data-i18n="optStatsTitle"></h2>
+      <p class="card-intro" data-i18n="optStatsNote"></p>
+
+      <label class="setting-row">
+        <span data-i18n="optStatsToggle"></span>
+        <input type="checkbox" id="stats-enabled" class="switch" />
+      </label>
+      <div class="setting-row">
+        <label for="stats-retention" data-i18n="optStatsRetention"></label>
+        <select id="stats-retention"></select>
+      </div>
+
+      <div class="card-actions">
+        <button type="button" id="stats-view-btn" class="btn-secondary" data-i18n="optStatsView"></button>
+        <button type="button" id="stats-clear-btn" class="btn-secondary btn-danger" data-i18n="optStatsClear"></button>
+        <span id="stats-opt-msg" class="saved-msg" role="status"></span>
+      </div>
+    </section>
+
+    <!-- ═══ À propos ═══ -->
+    <section id="about" class="card about">
+      <h2 data-i18n="optAboutTitle"></h2>
+      <p class="about-tagline" data-i18n="optAboutTagline"></p>
+      <div id="about-update" class="about-update is-pending" hidden>
+        <span id="about-update-text"></span>
+        <a id="about-update-link" class="about-update-link" href="https://addons.mozilla.org/firefox/addon/flagscout/"
+           target="_blank" rel="noreferrer" hidden></a>
+        <button type="button" id="about-update-recheck" class="about-update-recheck" hidden></button>
       </div>
 
       <div class="about-credits">
@@ -99,14 +132,15 @@
           <a href="https://www.iana.org/" target="_blank" rel="noreferrer">IANA</a> ·
           <a href="https://amazonaws.com/" target="_blank" rel="noreferrer">AWS</a> ·
           <a href="https://cloudflare-dns.com/" target="_blank" rel="noreferrer">Cloudflare</a> ·
-          <a href="https://nslookup.io/" target="_blank" rel="noreferrer">NSLookup</a>
+          <a href="https://nslookup.io/" target="_blank" rel="noreferrer">NSLookup</a> ·
+          <a href="https://mapsvg.com/maps/world" target="_blank" rel="noreferrer">MapSVG</a>
         </p>
       </div>
 
       <div class="about-foot">
         <span data-i18n="optMadeBy"></span> · © <span id="about-year"></span> · <a href="mailto:flagscout@gnrs.ca" data-i18n="optContact"></a>
       </div>
-    </footer>
+    </section>
   </main>
 
   <script src="../vendor/browser-polyfill.js"></script>

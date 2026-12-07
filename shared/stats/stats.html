@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="stats.css" />
+  <title data-i18n="statsTitle"></title>
+</head>
+<body>
+  <main class="wrap">
+
+    <!-- En-tête : titre + confidentialité, période et actions -->
+    <header class="stats-head">
+      <img src="../icons/icon-48.png" alt="" class="stats-logo" />
+      <div class="head-text">
+        <h1 data-i18n="statsTitle"></h1>
+        <p class="privacy"><span aria-hidden="true">🔒</span> <span data-i18n="statsPrivacyNote"></span></p>
+      </div>
+      <div class="head-ctl">
+        <div id="window-seg" class="seg" role="group"></div>
+        <details id="menu" class="menu">
+          <summary class="btn-ghost" data-i18n="statsActions"></summary>
+          <div class="menu-list">
+            <button type="button" id="export-json-btn" data-i18n="statsExportJson"></button>
+            <button type="button" id="export-csv-btn" data-i18n="statsExportCsv"></button>
+            <button type="button" id="import-btn" data-i18n="statsImport"></button>
+            <hr />
+            <button type="button" id="options-btn" data-i18n="statsOpenOptions"></button>
+            <button type="button" id="clear-btn" class="danger" data-i18n="statsClear"></button>
+          </div>
+        </details>
+        <input type="file" id="import-file" accept=".json,application/json" hidden />
+      </div>
+    </header>
+
+    <!-- Message d'état (désactivé / vide) -->
+    <p id="state-msg" class="state-msg" hidden></p>
+
+    <div id="content" hidden>
+      <!-- Filtre actif (pays, hébergeur ou FAI cliqué) -->
+      <div id="filter-bar" class="filter-bar" hidden>
+        <span data-i18n="statsFilter"></span>
+        <span id="filter-label" class="filter-label"></span>
+        <button type="button" id="filter-clear" class="chip-x">✕</button>
+      </div>
+
+      <!-- Indicateurs -->
+      <section id="kpis" class="kpis"></section>
+
+      <!-- Carte du monde + classement des pays -->
+      <div class="grid grid-map">
+        <section class="card">
+          <h2 data-i18n="statsMap"></h2>
+          <div id="world" class="world"></div>
+          <div class="map-foot">
+            <span class="map-legend">
+              <span data-i18n="statsMapLess"></span>
+              <span class="map-ramp"></span>
+              <span data-i18n="statsMapMore"></span>
+            </span>
+            <span data-i18n="statsMapCredit"></span>
+          </div>
+        </section>
+        <section class="card">
+          <h2 data-i18n="statsByCountry"></h2>
+          <div id="by-country" class="barlist"></div>
+          <button type="button" id="more-country" class="more-btn" hidden></button>
+          <p class="card-hint" data-i18n="statsClickHint"></p>
+        </section>
+      </div>
+
+      <!-- Activité : domaines distincts par jour -->
+      <section id="activity-card" class="card">
+        <div class="card-head">
+          <h2 data-i18n="statsActivity"></h2>
+          <span id="activity-avg" class="card-aside"></span>
+        </div>
+        <div id="activity" class="activity"></div>
+        <div class="activity-axis">
+          <span id="activity-from"></span>
+          <span id="activity-to"></span>
+        </div>
+      </section>
+
+      <!-- Hébergement + liste des domaines -->
+      <div class="grid grid-bottom">
+        <section class="card">
+          <div class="card-head">
+            <h2 data-i18n="statsHosting"></h2>
+            <div class="tabs" role="tablist">
+              <button type="button" id="tab-provider" class="tab" role="tab" data-i18n="statsProviders"></button>
+              <button type="button" id="tab-isp" class="tab" role="tab" data-i18n="statsTopIsp"></button>
+            </div>
+          </div>
+          <div id="by-host" class="barlist"></div>
+          <button type="button" id="more-host" class="more-btn" hidden></button>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2><span data-i18n="statsDomains"></span> <span id="domains-count" class="count"></span></h2>
+          </div>
+          <input type="search" id="domain-search" class="search" autocomplete="off" />
+          <div id="domain-list" class="domain-list"></div>
+          <button type="button" id="domains-more" class="more-btn" data-i18n="statsShowMore" hidden></button>
+        </section>
+      </div>
+    </div>
+
+    <p id="toast" class="toast" role="status" hidden></p>
+  </main>
+
+  <script src="../vendor/browser-polyfill.js"></script>
+  <script src="worldmap.js"></script>
+  <script src="stats.js"></script>
+</body>
+</html>

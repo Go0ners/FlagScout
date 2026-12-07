@@ -47,6 +47,9 @@
     <symbol id="ic-x" viewBox="0 0 24 24">
       <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
     </symbol>
+    <symbol id="ic-stats" viewBox="0 0 24 24">
+      <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
+    </symbol>
   </svg>
 
   <!-- ═══ Vue principale ═══ -->
@@ -62,6 +65,9 @@
       <div class="head-actions">
         <button id="copy-report-btn" class="btn btn-icon" data-i18n-title="btnCopyReport" hidden>
           <svg class="ic"><use href="#ic-copy"/></svg>
+        </button>
+        <button id="stats-btn" class="btn btn-icon" data-i18n-title="btnStats">
+          <svg class="ic"><use href="#ic-stats"/></svg>
         </button>
         <button id="settings-btn" class="btn btn-icon" data-i18n-title="btnSettings">
           <svg class="ic"><use href="#ic-cog"/></svg>
@@ -106,6 +112,9 @@
       </div>
       <div id="site-tags" class="row row-tags"></div>
     </div>
+
+    <!-- Aide quand la géolocalisation est bloquée (quota / clé ipapi.is) ; clic → options -->
+    <div id="geo-hint" class="hint hint-warn hint-link"></div>
 
     <!-- Actions (icônes, nom en tooltip au survol) -->
     <div class="actions">
@@ -169,6 +178,8 @@
         <button type="button" id="map-zoom-out" aria-label="Zoom −">−</button>
       </div>
     </div>
+    <!-- Attribution obligatoire (politique d'usage des tuiles OSM / licence ODbL) -->
+    <div class="map-attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors</div>
   </div>
 
   <!-- ═══ Vue VirusTotal ═══ -->

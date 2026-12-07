@@ -1,6 +1,6 @@
 # FlagScout - Privacy Policy
 
-_Last updated: 2026-06-16_
+_Last updated: 2026-12-06_
 
 ---
 
@@ -8,9 +8,10 @@ _Last updated: 2026-06-16_
 
 ### Data processed locally
 To work, the extension keeps **only on your device** (via the browser's `storage.local`):
-- a **geolocation cache** of IP addresses (expires after 24 h);
+- a **geolocation cache** of IP addresses (expires after 24 h; kept in memory only, never written to disk, for private browsing tabs);
 - your **last known public IP**;
-- the **API keys** you enter yourself (VirusTotal, ipapi.is).
+- the **API keys** you enter yourself (VirusTotal, ipapi.is);
+- optional **local statistics** (enabled by default): the **list of domains visited each day**, each with its hosting country, ISP, hosting type and IPv4/IPv6 availability, which power the local statistics page. They are computed and stored only on your device, never sent to anyone, **never include private browsing**, can be disabled in the options, have a configurable retention (current day only up to 1 year), and can be cleared at any time. The statistics page can export them to a file on your device (JSON/CSV) and import such a file back; nothing is uploaded.
 
 This information never leaves your browser and is never sent to the developer.
 
@@ -19,14 +20,15 @@ To display its information, FlagScout queries third-party services. Depending on
 
 | Service | Data sent | When |
 |---|---|---|
-| api.ipapi.is | site IP | geolocation (automatic) |
+| api.ipapi.is | site IP (public addresses only — local/private addresses are never sent) | geolocation (automatic) |
 | checkip.amazonaws.com | — | fetching your public IP |
 | flagcdn.com | country code | flag image |
 | RDAP (rdap.org, IANA, registries) | domain name | WHOIS button |
-| cloudflare-dns.com | site IP / domain | reverse DNS, DNS button, and domain resolution (on Chrome) |
+| cloudflare-dns.com | site IP / domain | reverse DNS (popup), DNS button; on Chrome, also the domain of each visited site (DNS resolution) |
 | tile.openstreetmap.org | coordinates | Map button |
 | virustotal.com | domain name | VirusTotal button (only if you configured a key) |
 | nslookup.io | domain name | only if you click "open in a tab" from the DNS view |
+| addons.mozilla.org | — | checking the latest published version when the options page is opened |
 
 Each service applies its own privacy policy. FlagScout sends them no identifying data about you — only the IP/domain required for the request.
 

@@ -225,13 +225,15 @@ const NOT_COPYABLE = new Set(["", "—", "…"]);
 async function flashCopy(row, valueEl) {
   if (row.dataset.copying) return; // évite les clics multiples pendant l'animation
   const text = valueEl.textContent;
+  const copiedLabel = t("btnCopied");
   try { await navigator.clipboard.writeText(text); } catch { /* ignore */ }
   row.dataset.copying = "1";
   row.classList.add("copied");
-  valueEl.textContent = t("btnCopied"); // affiche « Copié ! » brièvement
+  valueEl.textContent = copiedLabel; // affiche « Copié ! » brièvement
   setTimeout(() => {
-    // Restaure la valeur d'origine après 1,2 s
-    valueEl.textContent = text;
+    // Restaure la valeur d'origine après 1,2 s, sauf si la vue a été
+    // repeinte entre-temps (nouvelle valeur à ne pas écraser)
+    if (valueEl.textContent === copiedLabel) valueEl.textContent = text;
     row.classList.remove("copied");
     delete row.dataset.copying;
   }, 1200);
@@ -255,20 +257,25 @@ function setupCopyRows(valueIds) {
 // ─── Vue principale ─────────────────────────────────────
 
 let activeTabId = null; // pour filtrer les notifications du background
+let activeTabIncognito = false; // fenêtre privée : pas de cache géo persistant
 let tabState = null;    // dernier état connu de l'onglet actif (rendu par défaut)
 
 // Charge et affiche l'état de l'onglet actif + l'IP publique de l'utilisateur.
 async function loadMain() {
   // Indépendant de l'état d'onglet (et potentiellement un fetch réseau) :
   // on le déclenche tout de suite et on l'attend en fin de fonction.
-  const pipPromise = browser.runtime.sendMessage({ type: "REFRESH_PUBLIC_IP" });
+  const pipPromise = browser.runtime.sendMessage({ type: "REFRESH_PUBLIC_IP" }).catch(() => null);
 
-  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  let tab = null;
+  try { [tab] = await browser.tabs.query({ active: true, currentWindow: true }); } catch {}
   activeTabId = tab ? tab.id : null;
+  activeTabIncognito = !!(tab && tab.incognito) || !!(browser.extension && browser.extension.inIncognitoContext);
   let state = null;
   if (tab) {
-    const r = await browser.runtime.sendMessage({ type: "GET_TAB_STATE", tabId: tab.id });
-    state = r && r.state;
+    try {
+      const r = await browser.runtime.sendMessage({ type: "GET_TAB_STATE", tabId: tab.id });
+      state = (r && r.state) || null;
+    } catch { /* background indispo → rendu par défaut */ }
   }
   tabState = state;
 
@@ -303,7 +310,7 @@ async function renderCustomDomain(domain) {
   renderMainState({ hostname: domain, status: "Resolving" });
   let r = null;
   try {
-    r = await browser.runtime.sendMessage({ type: "RESOLVE_DOMAIN", domain });
+    r = await browser.runtime.sendMessage({ type: "RESOLVE_DOMAIN", domain, incognito: activeTabIncognito });
   } catch { /* background indispo */ }
   if (targetDomain !== domain) return; // la cible a changé entre-temps
   if (!r || !r.siteIp) {
@@ -315,6 +322,8 @@ async function renderCustomDomain(domain) {
     status: r.info ? "Resolved" : "IpOnly",
     siteIp: r.siteIp, siteIpv4: r.siteIpv4, siteIpv6: r.siteIpv6,
     info: r.info || null,
+    privateIp: !!r.privateIp,
+    geoError: r.geoError || null,
   });
 }
 
@@ -326,6 +335,7 @@ function renderMainState(state) {
   const siteIp = state && state.status !== "NonHttp" ? state.siteIp : null;
 
   // Réinitialise les lignes optionnelles (re-révélées plus bas si pertinent)
+  rdnsToken++; // un reverse DNS encore en vol concerne l'affichage précédent
   $("ip6-row").hidden = true;
   $("rdns-row").hidden = true;
   $("isp-row").hidden = false;
@@ -368,21 +378,23 @@ function renderMainState(state) {
       if (info.isMobile)     tags.push(t("tagMobile"));
       setTags(tags);
     } else {
-      // IP trouvée mais pas de géolocalisation
-      setText("site-flag", "🌍");
-      setText("site-country", t("statusNoGeo"));
+      // IP trouvée mais pas de géolocalisation : adresse locale, quota atteint, échec
+      const quota = state.geoError === "quota" || state.geoError === "quotaKey";
+      setText("site-flag", state.privateIp ? "🏠" : "🌍");
+      setText("site-country", t(state.privateIp ? "statusPrivateIp" : quota ? "statusGeoQuota" : "statusNoGeo"));
       setText("site-loc", "");
       $("isp-row").hidden = true;
       setTags([]);
     }
   }
+  renderGeoHint(state);
 
   // Enrichissements quand le site est résolu avec une IP : copie du rapport + rDNS
   if (siteIp) {
     const copyBtn = $("copy-report-btn");
     copyBtn.hidden = false;
     copyBtn.onclick = () => copyReport(copyBtn);
-    fillRdns(siteIp);
+    if (!state.privateIp) fillRdns(siteIp); // pas de PTR public pour une adresse locale
   }
 
   // Bouton carte selon la géoloc de l'onglet ; boutons d'analyse selon la cible.
@@ -392,6 +404,18 @@ function renderMainState(state) {
   renderTargetUi();
 
   setupCopyRows(["site-domain", "site-ip", "site-ip6", "site-isp"]);
+}
+
+// Messages d'aide quand la géolocalisation est bloquée (quota / clé ipapi.is).
+const GEO_HINTS = { quota: "hintGeoQuota", quotaKey: "hintGeoQuotaKey", auth: "hintGeoAuth" };
+
+// Affiche (ou masque) l'aide sous le panneau ; un clic ouvre les options.
+function renderGeoHint(state) {
+  const el = $("geo-hint");
+  if (!el) return;
+  const key = state && !state.info ? GEO_HINTS[state.geoError] : null;
+  el.textContent = key ? t(key) : "";
+  el.onclick = key ? openOptions : null;
 }
 
 // Push du background : l'état d'onglet a changé → mémoriser et rafraîchir la vue
@@ -466,22 +490,27 @@ async function dohQuery(name, type) {
 // Renvoie null si l'adresse est malformée.
 function expandIpv6(ip) {
   let h = ip.toLowerCase().replace(/^\[|\]$/g, "");
+  if (/[^0-9a-f:]/.test(h)) return null; // zone, IPv4 embarquée, caractère invalide
   if (h.includes("::")) {
     // « :: » représente une suite de groupes nuls → on la reconstitue
-    const [head, tail] = h.split("::");
-    const hp = head ? head.split(":") : [];
-    const tp = tail ? tail.split(":") : [];
+    const halves = h.split("::");
+    if (halves.length > 2) return null; // « :: » n'est permis qu'une fois
+    const hp = halves[0] ? halves[0].split(":") : [];
+    const tp = halves[1] ? halves[1].split(":") : [];
     const missing = 8 - hp.length - tp.length;
-    if (missing < 0) return null;
+    if (missing < 1) return null;
     h = [...hp, ...Array(missing).fill("0"), ...tp].join(":");
   }
   const parts = h.split(":");
-  if (parts.length !== 8) return null;
+  if (parts.length !== 8 || !parts.every((p) => /^[0-9a-f]{1,4}$/.test(p))) return null;
   return parts.map((p) => p.padStart(4, "0")).join(""); // chaque groupe sur 4 chiffres
 }
 
 // Construit le nom de requête PTR (reverse DNS) pour une IPv4 ou IPv6.
 function reverseName(ip) {
+  // IPv4 mappée en IPv6 (::ffff:a.b.c.d) → zone in-addr.arpa de l'IPv4
+  const mapped = /^::ffff:((?:\d{1,3}\.){3}\d{1,3})$/i.exec(ip);
+  if (mapped) ip = mapped[1];
   if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(ip)) {
     // IPv4 : octets inversés + .in-addr.arpa
     return ip.split(".").reverse().join(".") + ".in-addr.arpa";
@@ -494,17 +523,26 @@ function reverseName(ip) {
   return null;
 }
 
+const rdnsCache = new Map(); // ip -> nom PTR ("" si aucun), le temps du popup
+let rdnsToken = 0;           // incrémenté à chaque rendu : périme un PTR encore en vol
+
 // Résout le reverse DNS (PTR) d'une IP et affiche la ligne si un nom existe.
 async function fillRdns(ip) {
+  const token = ++rdnsToken;
   const name = reverseName(ip);
   if (!name) return;
-  let ptr = null;
-  try {
-    const data = await dohQuery(name, "PTR");
-    const rec = ((data && data.Answer) || []).find((a) => a.type === 12 && a.data); // 12 = PTR
-    if (rec) ptr = rec.data.replace(/\.$/, ""); // retire le point final
-  } catch { /* pas de rDNS → ligne laissée masquée */ }
-  if (!ptr) return;
+  let ptr = rdnsCache.get(ip);
+  if (ptr === undefined) {
+    ptr = "";
+    try {
+      const data = await dohQuery(name, "PTR");
+      const rec = ((data && data.Answer) || []).find((a) => a.type === 12 && typeof a.data === "string"); // 12 = PTR
+      if (rec) ptr = rec.data.replace(/\.$/, ""); // retire le point final
+    } catch { /* pas de rDNS → ligne laissée masquée */ }
+    rdnsCache.set(ip, ptr);
+  }
+  // Pas de nom, ou la vue a été repeinte (autre IP/domaine) pendant la requête
+  if (!ptr || token !== rdnsToken) return;
   setText("site-rdns", ptr);
   $("rdns-row").hidden = false;
   setupCopyRows(["site-rdns"]);
@@ -532,7 +570,7 @@ function buildReport() {
   if (!$("rdns-row").hidden) push(reportLine(t("labelRdns"), "site-rdns"));
   push(reportLine(t("labelIsp"), "site-isp"));
   const tags = [...$("site-tags").querySelectorAll(".tag")].map((e) => e.textContent.trim());
-  if (tags.length) push(`Tags : ${tags.join(", ")}`);
+  if (tags.length) push(`${t("labelTags")} : ${tags.join(", ")}`);
   push(reportLine(t("sectionMyIp"), "user-ip"));
   return lines.join("\n");
 }
@@ -573,35 +611,131 @@ async function showDnsView() {
   if (!host) { renderStatus(t("searchEmpty"), "empty", "dns-body"); return; } // pas de domaine
 
   renderStatus(t("dnsLoading"), "loading", "dns-body");
-  let results;
-  try {
-    // Une requête DoH par type ; chaque échec isolé renvoie data: null
-    results = await Promise.all(DNS_TYPES.map((rt) =>
-      dohQuery(host, rt.key).then((data) => ({ rt, data })).catch(() => ({ rt, data: null }))));
-  } catch {
-    if (token === dnsToken) renderStatus(t("dnsError"), "error", "dns-body");
-    return;
-  }
+  // Une requête DoH par type ; chaque échec isolé renvoie data: null
+  const results = await Promise.all(DNS_TYPES.map((rt) =>
+    dohQuery(host, rt.key).then((data) => ({ rt, data })).catch(() => ({ rt, data: null }))));
   if (token !== dnsToken) return; // l'utilisateur a quitté la vue
-  renderDns(results);
+  renderDns(results, host);
 }
 
-// Construit l'affichage des enregistrements DNS regroupés par type.
-function renderDns(results) {
+// Retire le point final d'un nom DNS (« mx.example.com. »), sans toucher à la
+// racine seule (MX nul « 0 . », RFC 7505).
+function stripRootDot(s) {
+  return s.replace(/([^\s.])\.$/, "$1");
+}
+
+// Nom DNS normalisé pour l'affichage et la comparaison (minuscules, sans point final).
+function dnsName(s) {
+  return stripRootDot(String(s).toLowerCase());
+}
+
+// Valeur affichable d'un enregistrement. TXT : les chaînes "…" "…" d'un même
+// enregistrement (clés DKIM, SPF longs) sont concaténées (RFC 7208 §3.3).
+function formatRecord(num, data) {
+  if (num === 16) {
+    const parts = [...data.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\(["\\])/g, "$1"));
+    return parts.length ? parts.join("") : data;
+  }
+  return stripRootDot(data);
+}
+
+// Chaîne d'alias (CNAME) suivie par une réponse A ou AAAA : cibles successives,
+// dans l'ordre, à partir de `host` (à défaut, depuis le premier alias reçu).
+function cnameChain(data, host) {
+  const links = new Map(); // nom → cible
+  for (const a of (data && data.Answer) || []) {
+    if (a.type === 5 && typeof a.name === "string" && typeof a.data === "string") { // 5 = CNAME
+      links.set(dnsName(a.name), dnsName(a.data));
+    }
+  }
+  let cur = host && links.has(dnsName(host)) ? dnsName(host) : links.keys().next().value;
+  const chain = [];
+  while (cur !== undefined && links.has(cur) && chain.length < 16) { // 16 : garde-fou anti-boucle
+    cur = links.get(cur);
+    chain.push(cur);
+  }
+  return chain;
+}
+
+// Section DNS : type en titre, nombre d'enregistrements à droite s'il y en a plusieurs.
+function makeDnsSection(card, type, count = 0) {
+  const section = makeSectionText(card, type);
+  if (count > 1) {
+    const title = section.firstChild;
+    title.classList.add("dns-title");
+    const n = document.createElement("span");
+    n.className = "dns-count";
+    n.textContent = String(count);
+    title.appendChild(n);
+  }
+  return section;
+}
+
+// Lignes MX triées par priorité (« priorité · serveur ») ; MX nul → message clair.
+function renderMx(section, recs) {
+  const rows = recs.map((d) => {
+    const m = /^(\d+)\s+(\S+)$/.exec(d.trim());
+    return m ? { prio: Number(m[1]), host: stripRootDot(m[2]) } : { prio: null, host: stripRootDot(d) };
+  }).sort((a, b) => (a.prio ?? Infinity) - (b.prio ?? Infinity) || a.host.localeCompare(b.host));
+  for (const { prio, host } of rows) {
+    if (host === ".") { addLine(section, t("dnsNullMx"), "whois-item dns-null"); continue; }
+    const row = document.createElement("div");
+    row.className = "whois-item dns-mx";
+    const p = document.createElement("span");
+    p.className = "dns-mx-prio";
+    p.textContent = prio === null ? "" : String(prio);
+    const h = document.createElement("span");
+    h.className = "mono";
+    h.textContent = host;
+    row.append(p, h);
+    section.appendChild(row);
+  }
+}
+
+// Construit l'affichage DNS : chaîne d'alias (CNAME) suivie pour atteindre les
+// adresses, puis les enregistrements regroupés par type.
+function renderDns(results, host) {
   const card = document.createElement("div");
   card.className = "whois-card";
   let any = false;
+
+  // Une seule chaîne si IPv4 et IPv6 suivent le même chemin, sinon une par
+  // famille (certains CDN aiguillent différemment les requêtes A et AAAA).
+  const dataOf = (num) => (results.find((r) => r.rt.num === num) || {}).data;
+  const c4 = cnameChain(dataOf(1), host);
+  const c6 = cnameChain(dataOf(28), host);
+  const chains = (c4.join() === c6.join() ? [[null, c4]] : [["IPv4", c4], ["IPv6", c6]])
+    .filter(([, hops]) => hops.length);
+  if (chains.length) {
+    any = true;
+    const sec = makeDnsSection(card, "CNAME");
+    for (const [label, hops] of chains) {
+      const box = document.createElement("div");
+      box.className = "dns-chain";
+      if (label) addLine(box, label, "dns-chain-label");
+      for (const h of hops) addLine(box, h, "dns-hop mono");
+      sec.appendChild(box);
+    }
+  }
+
   for (const { rt, data } of results) {
-    // Filtre les réponses du bon type, nettoie les guillemets et le point final
+    // Garde les réponses du bon type (la chaîne CNAME est affichée à part)
     const recs = ((data && data.Answer) || [])
-      .filter((a) => a.type === rt.num && a.data)
-      .map((a) => a.data.replace(/^"|"$/g, "").replace(/\.$/, ""));
+      .filter((a) => a.type === rt.num && typeof a.data === "string" && a.data)
+      .map((a) => a.data);
     if (!recs.length) continue;
     any = true;
-    const sec = makeSectionText(card, rt.key);
-    for (const r of recs) addLine(sec, r, "whois-item mono");
+    const sec = makeDnsSection(card, rt.key, recs.length);
+    if (rt.num === 15) renderMx(sec, recs);
+    else if (rt.num === 16) for (const r of recs) addLine(sec, formatRecord(16, r), "dns-txt mono");
+    else for (const r of recs) addLine(sec, formatRecord(rt.num, r), "whois-item mono");
   }
-  if (!any) { renderStatus(t("dnsEmpty"), "empty", "dns-body"); return; } // aucun enregistrement
+  if (!any) {
+    // Rien à afficher : erreur si une requête a échoué, sinon domaine sans enregistrement
+    const failed = results.some((r) => !r.data);
+    renderStatus(t(failed ? "dnsError" : "dnsEmpty"), failed ? "error" : "empty", "dns-body");
+    return;
+  }
   $("dns-body").replaceChildren(card);
 }
 
@@ -755,12 +889,12 @@ function renderVt(json) {
   const harmless   = s.harmless   || 0;
   const undetected = s.undetected || 0;
   const total = malicious + suspicious + harmless + undetected + (s.timeout || 0);
-  const flagged = malicious + suspicious; // moteurs ayant signalé l'IP
+  const flagged = malicious + suspicious; // moteurs ayant signalé le domaine
 
   const body = $("vt-body");
   body.replaceChildren();
 
-  // Bloc note : nombre de moteurs ayant signalé l'IP
+  // Bloc note : nombre de moteurs ayant signalé le domaine
   const score = document.createElement("div");
   // Couleur : rouge si malveillant, orange si suspect, vert sinon
   score.className = "vt-score " + (malicious ? "is-bad" : suspicious ? "is-warn" : "is-good");
@@ -814,7 +948,11 @@ async function showWhoisView() {
     renderStatus(t(result.error), "error");
     return;
   }
-  renderWhois(parseRdap(result.data));
+  try {
+    renderWhois(parseRdap(result.data));
+  } catch {
+    renderStatus(t("whoisError"), "error"); // réponse RDAP inattendue
+  }
 }
 
 // ─── RDAP ───────────────────────────────────────────────
@@ -826,30 +964,38 @@ const BOOTSTRAP_TTL_MS = 7 * 24 * 3600 * 1000;               // cache de 7 jours
 let bootstrapMap = null; // tld -> base RDAP url (sans / final)
 
 // Charge la table de routage RDAP de l'IANA (cache mémoire → storage → réseau).
+// Réseau indisponible : on se rabat sur une table périmée plutôt que sur rien.
 async function loadBootstrap() {
   if (bootstrapMap) return bootstrapMap; // déjà en mémoire
+  let stale = null;
   try {
     const { rdapBootstrap } = await browser.storage.local.get("rdapBootstrap");
-    if (rdapBootstrap && Date.now() - rdapBootstrap.at < BOOTSTRAP_TTL_MS) {
-      return (bootstrapMap = rdapBootstrap.map); // cache storage encore frais
+    if (rdapBootstrap && rdapBootstrap.map) {
+      if (Date.now() - rdapBootstrap.at < BOOTSTRAP_TTL_MS) {
+        return (bootstrapMap = rdapBootstrap.map); // cache storage encore frais
+      }
+      stale = rdapBootstrap.map;
     }
   } catch { /* storage indispo */ }
   try {
     const res = await fetch(BOOTSTRAP_URL, { signal: AbortSignal.timeout(RDAP_TIMEOUT_MS) });
-    if (!res.ok) return null;
+    if (!res.ok) return (bootstrapMap = stale);
     const data = await res.json();
-    // Construit la table tld → URL de base RDAP (en préférant https)
+    // Construit la table tld → URL de base RDAP (https préféré, http converti :
+    // RDAP impose HTTPS, et Firefox MV3 le force déjà)
     const map = {};
     for (const [tlds, urls] of data.services || []) {
-      const base = (urls || []).find((u) => u.startsWith("https://")) || (urls || [])[0];
-      if (!base) continue;
-      for (const tld of tlds) map[tld.toLowerCase()] = base.replace(/\/+$/, "");
+      const list = Array.isArray(urls) ? urls : [];
+      const base = list.find((u) => u.startsWith("https://")) || list[0];
+      if (typeof base !== "string" || !Array.isArray(tlds)) continue;
+      const https = base.replace(/^http:\/\//i, "https://").replace(/\/+$/, "");
+      for (const tld of tlds) map[String(tld).toLowerCase()] = https;
     }
     bootstrapMap = map;
     try { await browser.storage.local.set({ rdapBootstrap: { map, at: Date.now() } }); } catch {}
     return map;
   } catch {
-    return null;
+    return (bootstrapMap = stale);
   }
 }
 
@@ -898,7 +1044,9 @@ function extractVcard(entity) {
   if (!Array.isArray(vcard) || vcard[0] !== "vcard") return {};
   const out = {};
   // Chaque propriété vCard est un tableau [nom, params, type, valeur]
-  for (const [prop, , , val] of vcard[1] || []) {
+  for (const entry of Array.isArray(vcard[1]) ? vcard[1] : []) {
+    if (!Array.isArray(entry)) continue; // propriété malformée → ignorée
+    const [prop, , , val] = entry;
     if (prop === "fn")  out.name = val;
     if (prop === "org") out.org = Array.isArray(val) ? val[0] : val;
     if (prop === "adr" && Array.isArray(val)) out.country = val[6] || null; // index 6 = pays
@@ -908,17 +1056,20 @@ function extractVcard(entity) {
 
 // Transforme la réponse RDAP brute en objet synthétique pour l'affichage.
 function parseRdap(data) {
+  const list = (v) => (Array.isArray(v) ? v : []); // champ absent ou malformé → []
+
   // Indexe les dates d'événements par type d'action
   const events = {};
-  for (const e of data.events || []) {
-    if (e.eventAction && e.eventDate) events[e.eventAction] = e.eventDate;
+  for (const e of list(data && data.events)) {
+    if (e && e.eventAction && e.eventDate) events[e.eventAction] = e.eventDate;
   }
 
   // Cherche le registrar et le titulaire parmi les entités
   let registrar = null;
   let registrant = null;
-  for (const entity of data.entities || []) {
-    const roles = entity.roles || [];
+  for (const entity of list(data && data.entities)) {
+    if (!entity || typeof entity !== "object") continue;
+    const roles = list(entity.roles);
     const vc = extractVcard(entity);
     if (roles.includes("registrar") && !registrar) registrar = vc.name || vc.org || null;
     if (roles.includes("registrant") && !registrant) {
@@ -932,10 +1083,10 @@ function parseRdap(data) {
     created: events["registration"] || null,
     expires: events["expiration"] || null,
     updated: events["last changed"] || null,
-    nameservers: (data.nameservers || [])
-      .map((ns) => (ns.ldhName ? ns.ldhName.toLowerCase() : null))
+    nameservers: list(data && data.nameservers)
+      .map((ns) => (ns && typeof ns.ldhName === "string" ? ns.ldhName.toLowerCase() : null))
       .filter(Boolean),
-    status: Array.isArray(data.status) ? data.status : [],
+    status: list(data && data.status).filter((s) => typeof s === "string"),
   };
 }
 
@@ -1100,6 +1251,9 @@ document.addEventListener("DOMContentLoaded", () => {
   if (input) input.addEventListener("input", clearSearchError); // restaure le placeholder à la frappe
   const resetBtn = $("domain-reset");
   if (resetBtn) resetBtn.onclick = () => { clearSearchError(); setTargetDomain(tabDomain); };
+
+  // Icône d'en-tête → page de statistiques locales (nouvel onglet)
+  $("stats-btn").onclick = () => openTab(browser.runtime.getURL("stats/stats.html"));
 
   loadMain();
 });

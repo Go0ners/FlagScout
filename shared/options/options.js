@@ -67,6 +67,8 @@ function setStatus(el, kind, text) {
   el.textContent = text || "";
 }
 
+let savedMsgTimer = null; // minuterie d'effacement du message « Enregistré »
+
 // À l'enregistrement : on teste chaque clé non vide et on n'enregistre que les
 // valides (check individuel). Une clé invalide affiche une erreur et n'est pas
 // sauvegardée ; une clé vide est retirée.
@@ -110,11 +112,13 @@ async function save(e) {
 
   if (submit) submit.disabled = false;
 
-  // Message de confirmation, effacé après ~3 s
+  // Message de confirmation, effacé après ~3 s (minuterie relancée à chaque
+  // enregistrement, pour ne pas effacer trop tôt le message suivant)
   const msg = $("saved-msg");
   msg.classList.toggle("is-error", hadError);
   msg.textContent = hadError ? t("optSaveErrors") : t("optSaved");
-  setTimeout(() => { msg.textContent = ""; msg.classList.remove("is-error"); }, 3200);
+  clearTimeout(savedMsgTimer);
+  savedMsgTimer = setTimeout(() => { msg.textContent = ""; msg.classList.remove("is-error"); }, 3200);
 }
 
 // ─── Test des clés ──────────────────────────────────────
@@ -148,6 +152,7 @@ async function testIpapi(key) {
       signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
     });
     if (res.status === 401 || res.status === 403) return "ko"; // clé refusée
+    if (res.status === 429) return "ok";                        // clé valide, quota du jour atteint
     if (!res.ok) return "err";
     const j = await res.json();
     if (j && j.error) return "ko";       // erreur applicative (clé invalide)
@@ -197,6 +202,7 @@ function fillAbout() {
 // et la compare à la version installée. AMO est le seul store de publication.
 const AMO_API = "https://addons.mozilla.org/api/v5/addons/addon/flagscout@gnrs.ca/";
 const UPDATE_TIMEOUT_MS = 9000;
+const UPDATE_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 h entre deux appels à AMO
 
 // Compare deux versions « a.b.c » numériquement.
 // Renvoie 1 si v1 > v2, -1 si v1 < v2, 0 si égales.
@@ -225,34 +231,159 @@ function setUpdateState(kind, text, { showLink = false, showRecheck = false } = 
   recheck.hidden = !showRecheck;
 }
 
-// Récupère la dernière version sur AMO et compare à la version installée.
-async function checkForUpdate() {
+// Affiche le résultat de la comparaison dernière version / version installée.
+function showUpdateResult(latest, current) {
+  if (compareVersions(latest, current) > 0) {
+    setUpdateState("available", `${t("optUpdAvailable")} v${latest}`, { showLink: true });
+  } else {
+    setUpdateState("latest", t("optUpdLatest"), { showRecheck: true });
+  }
+}
+
+// Interroge AMO et renvoie la dernière version publiée.
+async function fetchLatestVersion() {
+  const res = await fetch(AMO_API, {
+    headers: { "Accept": "application/json" },
+    signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error("http " + res.status);
+  const data = await res.json();
+  const latest = data && data.current_version && data.current_version.version;
+  if (!latest) throw new Error("no version");
+  return latest;
+}
+
+// Vérifie la mise à jour. Le dernier résultat est mis en cache : il s'affiche
+// instantanément à l'ouverture de la page, et AMO n'est réinterrogé que si le
+// cache a expiré (ou sur « Revérifier », qui force).
+async function checkForUpdate({ force = false } = {}) {
   const recheck = $("about-update-recheck");
   recheck.textContent = t("optUpdRecheck");
 
   let current = "";
   try { current = browser.runtime.getManifest().version; } catch {}
 
-  setUpdateState("pending", t("optUpdChecking"));
+  let cached = null;
+  try { ({ updateCheck: cached } = await browser.storage.local.get("updateCheck")); } catch {}
+  const hasCache = !!(cached && cached.latest);
+  const fresh = hasCache && Date.now() - (cached.at || 0) < UPDATE_CACHE_TTL_MS;
+
+  if (hasCache && !force) {
+    showUpdateResult(cached.latest, current);
+    if (fresh) return;
+  } else {
+    setUpdateState("pending", t("optUpdChecking"));
+  }
 
   try {
-    const res = await fetch(AMO_API, {
-      headers: { "Accept": "application/json" },
-      signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS),
-    });
-    if (!res.ok) throw new Error("http " + res.status);
-    const data = await res.json();
-    const latest = data && data.current_version && data.current_version.version;
-    if (!latest) throw new Error("no version");
-
-    if (compareVersions(latest, current) > 0) {
-      setUpdateState("available", `${t("optUpdAvailable")} v${latest}`, { showLink: true });
-    } else {
-      setUpdateState("latest", t("optUpdLatest"), { showRecheck: true });
-    }
+    const latest = await fetchLatestVersion();
+    try { await browser.storage.local.set({ updateCheck: { latest, at: Date.now() } }); } catch {}
+    showUpdateResult(latest, current);
   } catch {
-    setUpdateState("error", t("optUpdError"), { showRecheck: true });
+    // Rafraîchissement silencieux en échec : on garde le résultat en cache affiché.
+    if (!hasCache || force) setUpdateState("error", t("optUpdError"), { showRecheck: true });
   }
+}
+
+// ─── Statistiques locales ───────────────────────────────
+
+const STATS_DAY_PREFIX = "statsDay:";
+const STATS_RETENTION_DEFAULT = 1;
+
+// Paliers de conservation (jours) et clé i18n du libellé.
+const STATS_RETENTIONS = [
+  { days: 1,   key: "statsRet24h" },
+  { days: 7,   key: "statsRet7d" },
+  { days: 30,  key: "statsRet30d" },
+  { days: 90,  key: "statsRet90d" },
+  { days: 365, key: "statsRet1y" },
+];
+
+// Lit les réglages stats (avec défauts).
+async function getStatsSettings() {
+  try {
+    const { statsSettings } = await browser.storage.local.get("statsSettings");
+    return {
+      enabled: statsSettings ? statsSettings.enabled !== false : true,
+      retentionDays: (statsSettings && statsSettings.retentionDays) || STATS_RETENTION_DEFAULT,
+    };
+  } catch {
+    return { enabled: true, retentionDays: STATS_RETENTION_DEFAULT };
+  }
+}
+
+// Écrit les réglages stats.
+async function setStatsSettings(patch) {
+  const cur = await getStatsSettings();
+  const next = { ...cur, ...patch };
+  try { await browser.storage.local.set({ statsSettings: next }); } catch {}
+  return next;
+}
+
+// Affiche brièvement un petit message à côté des actions stats.
+let statsMsgTimer = null;
+function flashStatsMsg(text) {
+  const el = $("stats-opt-msg");
+  if (!el) return;
+  el.textContent = text;
+  clearTimeout(statsMsgTimer);
+  statsMsgTimer = setTimeout(() => { el.textContent = ""; }, 3000);
+}
+
+// Initialise la section : remplit le sélecteur, charge l'état, câble les events.
+async function setupStats() {
+  const sel = $("stats-retention");
+  if (sel) {
+    sel.replaceChildren();
+    for (const r of STATS_RETENTIONS) {
+      const opt = document.createElement("option");
+      opt.value = String(r.days);
+      opt.textContent = t(r.key);
+      sel.appendChild(opt);
+    }
+  }
+
+  const s = await getStatsSettings();
+  if ($("stats-enabled")) $("stats-enabled").checked = s.enabled;
+  if (sel) {
+    // Rétention hors paliers (réglage ancien ou modifié à la main) : on
+    // l'ajoute au sélecteur plutôt que d'afficher à tort le premier palier.
+    if (!STATS_RETENTIONS.some((r) => r.days === s.retentionDays)) {
+      const opt = document.createElement("option");
+      opt.value = String(s.retentionDays);
+      opt.textContent = String(s.retentionDays);
+      sel.appendChild(opt);
+    }
+    sel.value = String(s.retentionDays);
+  }
+
+  $("stats-enabled")?.addEventListener("change", async (e) => {
+    await setStatsSettings({ enabled: e.target.checked });
+    flashStatsMsg(t("optSaved"));
+  });
+
+  sel?.addEventListener("change", async (e) => {
+    const days = parseInt(e.target.value, 10) || STATS_RETENTION_DEFAULT;
+    await setStatsSettings({ retentionDays: days });
+    // Purge immédiate au-delà de la nouvelle rétention.
+    browser.runtime.sendMessage({ type: "PURGE_STATS" }).catch(() => {});
+    flashStatsMsg(t("optSaved"));
+  });
+
+  $("stats-view-btn")?.addEventListener("click", () => {
+    browser.tabs.create({ url: browser.runtime.getURL("stats/stats.html") });
+  });
+
+  $("stats-clear-btn")?.addEventListener("click", async () => {
+    if (!window.confirm(t("statsClearConfirm"))) return; // effacement irréversible
+    try {
+      const all = await browser.storage.local.get(null);
+      const keys = Object.keys(all).filter((k) => k.startsWith(STATS_DAY_PREFIX));
+      if (keys.length) await browser.storage.local.remove(keys);
+    } catch {}
+    browser.runtime.sendMessage({ type: "STATS_CLEARED" }).catch(() => {});
+    flashStatsMsg(t("statsCleared"));
+  });
 }
 
 // Initialisation : i18n, à-propos, champs, chargement des clés, listeners.
@@ -261,11 +392,12 @@ document.addEventListener("DOMContentLoaded", () => {
   fillAbout();
   checkForUpdate();
   setupReveal();
+  setupStats();
   load();
   $("keys-form").addEventListener("submit", save);
   for (const btn of document.querySelectorAll(".btn-test")) {
     btn.addEventListener("click", onTest);
   }
   $("about-update-link").textContent = t("optUpdGet");
-  $("about-update-recheck").addEventListener("click", checkForUpdate);
+  $("about-update-recheck").addEventListener("click", () => checkForUpdate({ force: true }));
 });
