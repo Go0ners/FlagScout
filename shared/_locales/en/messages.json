@@ -103,6 +103,7 @@
   "optUpdError":         { "message": "Couldn't check" },
   "optUpdGet":           { "message": "Update" },
   "optUpdRecheck":       { "message": "Check again" },
+  "optUpdInstalling":    { "message": "Installing update…" },
   "btnStats":            { "message": "Local statistics" },
   "statsTitle":          { "message": "Local statistics" },
   "statsPrivacyNote":    { "message": "Computed and stored only on this device, never sent anywhere. Private browsing excluded." },

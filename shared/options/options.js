@@ -285,6 +285,29 @@ async function checkForUpdate({ force = false } = {}) {
   }
 }
 
+// « Mettre à jour » : demande au navigateur de chercher et d'installer tout de
+// suite la nouvelle version (même mécanisme que about:addons → « Rechercher des
+// mises à jour »), sans réinstaller. Firefox installe la mise à jour puis
+// relance l'extension : cette page se ferme alors d'elle-même. Si le
+// navigateur ne trouve rien (version pas encore diffusée, extension chargée
+// hors store…), on se rabat sur la page AMO.
+async function installUpdate(e) {
+  const link = e.currentTarget;
+  if (typeof browser.runtime.requestUpdateCheck !== "function") return; // lien AMO normal
+  e.preventDefault();
+  setUpdateState("pending", t("optUpdInstalling"));
+  let res = null;
+  try { res = await browser.runtime.requestUpdateCheck(); } catch {}
+  const status = res && (res.status || res[0]);
+  if (status === "update_available") {
+    // Si le navigateur a différé l'installation, on l'applique en rechargeant.
+    setTimeout(() => { try { browser.runtime.reload(); } catch {} }, 1500);
+    return;
+  }
+  window.open(link.href, "_blank", "noreferrer");
+  checkForUpdate({ force: true });
+}
+
 // ─── Statistiques locales ───────────────────────────────
 
 const STATS_DAY_PREFIX = "statsDay:";
@@ -399,5 +422,6 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.addEventListener("click", onTest);
   }
   $("about-update-link").textContent = t("optUpdGet");
+  $("about-update-link").addEventListener("click", installUpdate);
   $("about-update-recheck").addEventListener("click", () => checkForUpdate({ force: true }));
 });
